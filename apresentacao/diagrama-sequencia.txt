@@ -1,0 +1,26 @@
+# Diagrama de sequência do pipeline — cole em https://sequencediagram.org/
+# (a mesma sintaxe do exemplo: participante->participante: mensagem)
+
+title Sequestro de prefixo BGP: do anúncio à notificação
+
+participant Fonte BGP
+participant Produtor (Python)
+participant Kafka
+participant Detector (Python)
+participant Derivador (Java)
+participant Painel
+
+Fonte BGP->Produtor (Python): elem BGP cru (MRT ou RIS Live)
+note over Produtor (Python): normaliza para o contrato\ndo evento primitivo
+Produtor (Python)->Kafka: publica em **bgp.updates**\nchave = prefixo
+Kafka->Detector (Python): consome evento primitivo
+note over Detector (Python): compara com a linha de base\nprefixo -> AS legítimo
+Detector (Python)->Kafka: publica em **bgp.alertas**\nS1 origem inesperada, S2 sub-prefixo
+Kafka->Derivador (Java): consome S1 (janela de 5 min)
+note over Derivador (Java): acumula coletores distintos\npor (prefixo, AS suspeito)
+Derivador (Java)->Kafka: ao 3º coletor, publica em **bgp.derivados**\nsequestro_confirmado, confiança 1 - 1/n
+Kafka->Painel: consome alerta e evento derivado
+note over Painel: destaca o prefixo confirmado\ne dispara a notificação
+
+# Nenhuma seta liga dois serviços diretamente: toda comunicação
+# é assíncrona e intermediada pelo broker.

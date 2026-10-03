@@ -26,6 +26,9 @@ docker compose up -d     # sobe o Kafka e cria bgp.updates, bgp.alertas e bgp.de
 
 O Kafka UI fica em <http://localhost:8080> e o broker em `localhost:9092`.
 
+Para replicação e tolerância a falhas há um segundo ambiente, de três brokers, em portas e
+volumes próprios: veja [Escalabilidade](#escalabilidade-distribuição-de-carga-e-tolerância-a-falhas).
+
 ## Testes
 
 ```bash
@@ -242,6 +245,78 @@ Medido em 26/09/2026, com o derivador Java no ar: o `sequestro_confirmado` do `2
 (AS 17557 contra a AS 36561) chegou ao painel **16 s** depois do produtor terminar, e o
 `bgp.derivados` recebeu exatamente um evento — 271 dos 273 alertas S1 caem na mesma janela de
 5 min e a emissão é uma por janela, no instante em que o terceiro coletor entra.
+
+## Escalabilidade, distribuição de carga e tolerância a falhas
+
+O `docker-compose.yml` sobe **um broker só**, o que é suficiente para a demonstração mas não
+prova nada sobre replicação. `docker-compose.cluster.yml` sobe um **cluster de três brokers** em
+KRaft, em outro projeto do Compose, em outra rede e em outras portas de host — então ele convive
+com o ambiente do ensaio em vez de substituí-lo:
+
+| | `docker-compose.yml` | `docker-compose.cluster.yml` |
+|---|---|---|
+| brokers | 1 | 3, cada um broker + controller, quórum de 3 votantes |
+| portas no host | 9092 | 9192, 9194, 9196 |
+| Kafka UI | 8080 | 8081 |
+| dados | `dados-kafka/` | `dados-cluster-1/2/3/` |
+| réplicas dos tópicos | 1 | 3, com `min.insync.replicas=2` |
+| heap por broker | padrão da JVM | `-Xmx512m -Xms256m` |
+
+Partições iguais às de sempre (`bgp.updates` 3, `bgp.alertas` 1, `bgp.derivados` 1 com
+`retention.ms=-1`). O teto de heap é deliberado: a máquina de desenvolvimento tem ~4 GB livres e
+sem teto cada JVM reserva 1/4 da RAM física. Medido com `docker stats`: **~300–430 MiB por
+broker**, mais ~300 MiB do Kafka UI.
+
+```bash
+./escalabilidade.sh      # sobe o cluster, roda os dois atos, derruba no fim
+```
+
+O script é autossuficiente: recria os volumes, sobe os três brokers, cria os tópicos replicados
+e **falha alto** se qualquer invariante não bater. Nada do que ele faz toca o `docker-compose.yml`
+nem o `ensaio.sh`.
+
+### Ato 1 — distribuição de carga e rebalance (lado do consumidor)
+
+Três detectores no mesmo `group.id` contra as 3 partições de `bgp.updates`. O
+`kafka-consumer-groups.sh --describe` mostra a atribuição: **uma partição por instância**. Com
+os três no ar, o replay de 2008 publica 388 eventos e `bgp.alertas` recebe **586** alertas — não
+1.758. Ou seja, cada evento foi processado por **uma** instância, não pelas três.
+
+Depois um `kill -9` numa das instâncias: o grupo rebalanceia e as duas restantes adotam as três
+partições. Medido em 03/10/2026: **47 s**, que é o `session.timeout.ms` do consumidor — a morte
+foi um SIGKILL, sem `LeaveGroup`; um encerramento limpo sai do grupo na hora. A partição órfã
+volta do último offset commitado, então o que estava em voo é reprocessado: a entrega é
+**at-least-once**, de propósito, e duplicata não muda o resultado porque D1 agrupa por
+`(prefixo, origem)`.
+
+**A fixture de 2008 não distribui carga, e isso é o esperado.** São 4 prefixos distintos e a
+chave é o prefixo: 347 eventos caem na partição 0, 41 na 2 e 0 na 1. Chave por prefixo compra
+**ordem por bloco**, não balanceamento. Com tráfego real a história é outra: os 2.015 eventos de
+`amostra_live.jsonl`, de centenas de prefixos, se espalharam **485 / 695 / 835** entre as três
+partições — e aí os três detectores dividem trabalho de verdade. O script demonstra os dois
+casos, nessa ordem.
+
+### Ato 2 — tolerância a falha do broker
+
+Com o cluster no ar, `kafka-topics.sh --describe` mostra `Leader`, `Replicas` e `Isr` por
+partição, todas com ISR de 3. O script derruba com `docker stop` o broker que é líder da
+partição 0 e mede:
+
+- **líder migrou em 20 s** e o ISR encolheu para 2 nas três partições;
+- produtor e detectores **continuam**: mais 388 eventos publicados (776 no total) e mais 586
+  alertas, com o broker fora do ar — o `min.insync.replicas=2` ainda é satisfeito por duas
+  réplicas;
+- **nada se perdeu**: o tópico inteiro, inclusive o que foi escrito antes da queda, é relido do
+  início com um broker a menos;
+- `docker start` no broker derrubado e o **ISR volta a 3 em 4 s**.
+
+### O que isto não demonstra
+
+**Vazão.** Três brokers no mesmo disco e na mesma CPU competem pelos mesmos recursos: somar
+brokers numa máquina só não soma throughput, divide. O que o cluster local prova é replicação,
+eleição de líder, tolerância a falha de um nó e distribuição de partições entre consumidores.
+Medir escala horizontal de vazão exigiria máquinas separadas, e afirmar o contrário seria fácil
+de desmontar numa pergunta.
 
 ## Fixtures
 

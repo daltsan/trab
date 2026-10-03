@@ -107,7 +107,7 @@ topico bgp.updates
 rf=$(topico bgp.updates | awk '/PartitionCount/{print $8}')
 [ "$rf" = "3" ] || falhar "bgp.updates com fator de replicacao $rf, esperado 3"
 echo
-echo "   memoria dos brokers (teto de heap: -Xmx512m cada):"
+echo "   memoria dos brokers logo apos subir (teto de heap: -Xmx512m cada):"
 docker stats --no-stream --format '   {{.Name}}  {{.MemUsage}}  cpu {{.CPUPerc}}' \
     bgp-kafka-1 bgp-kafka-2 bgp-kafka-3 bgp-kafka-ui-cluster
 
@@ -161,6 +161,7 @@ alvo=${PIDS[1]}
 echo
 echo "   kill -9 no detector-2 (pid $alvo)"
 kill -9 -- "-$alvo" 2>/dev/null || true
+disown "$alvo" 2>/dev/null || true   # sem isto o bash imprime "Killed" no meio da saida
 inicio=$SECONDS
 ate 240 '[ "$(membros)" = 2 ] && [ "$(atribuidas)" = 3 ]' \
     || falhar "o grupo nao rebalanceou em 240 s"
@@ -254,6 +255,11 @@ dist=$(offsets bgp.updates | awk -F: -v a="$antes" '
 echo "   OK: as 3 particoes receberam eventos ($dist) — 3 detectores dividiriam a carga"
 
 # ------------------------------------------------------------------ resumo
+
+echo
+echo "   memoria dos brokers em regime (depois de todo o trafego):"
+docker stats --no-stream --format '   {{.Name}}  {{.MemUsage}}  cpu {{.CPUPerc}}' \
+    bgp-kafka-1 bgp-kafka-2 bgp-kafka-3 bgp-kafka-ui-cluster
 
 echo
 echo "===== resumo ====="
