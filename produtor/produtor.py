@@ -83,7 +83,7 @@ def _entrega(erro, msg):
         print(f"falha de entrega: {erro}", file=sys.stderr)
 
 
-def publicar(elems, broker, topico, velocidade=None):
+def publicar(elems, broker, topico, velocidade=None, atraso=None, freio=0):
     """Normaliza e publica. velocidade=N reproduz o intervalo real dividido por N;
     sem ela, vai o mais rapido que o broker aceitar."""
     from confluent_kafka import Producer
@@ -95,11 +95,15 @@ def publicar(elems, broker, topico, velocidade=None):
         evento = normalizar(elem)
         if evento is None:
             continue
-        if velocidade and anterior is not None:
+        if freio > 0 and n < freio:
+            time.sleep(1.0)
+        elif velocidade and anterior is not None:
             espera = (evento["timestamp"] - anterior) / velocidade
             if espera > 0:
                 time.sleep(min(espera, 5.0))  # ponytail: teto de 5 s por evento,
                 # senao um buraco de horas na fonte trava a demonstracao.
+        elif atraso is not None:
+            time.sleep(atraso)
         anterior = evento["timestamp"]
         produtor.produce(topico, key=evento["prefixo"].encode(),
                          value=json.dumps(evento).encode(), on_delivery=_entrega)
@@ -123,6 +127,8 @@ def main(argv=None):
                       help="janela historica ISO, ex 2008-02-24T18:00")
     modo.add_argument("--linha-base", help="dump de RIB .jsonl -> prefixo/AS legitimo")
     p.add_argument("--velocidade", type=float, help="divisor do tempo real (modo arquivo)")
+    p.add_argument("--atraso", type=float, help="espera fixa em segundos entre eventos")
+    p.add_argument("--freio", type=int, default=0, help="segundos de espera fixa para os primeiros N eventos (para demonstracao)")
     p.add_argument("--coletores", help="lista separada por virgula (modo live)")
     p.add_argument("--coletor", default="rrc00", help="coletor do replay")
     p.add_argument("--prefixo", help="so elems contidos neste prefixo (modo replay)")
@@ -153,7 +159,7 @@ def main(argv=None):
                     for x in args.replay)
         elems = _de_replay(ini, fim, args.coletor, args.prefixo, Path(args.cache))
 
-    n = publicar(elems, args.broker, args.topico, args.velocidade)
+    n = publicar(elems, args.broker, args.topico, args.velocidade, args.atraso, args.freio)
     print(f"{n} eventos em {args.topico}", file=sys.stderr)
     return 0
 

@@ -88,7 +88,7 @@ if [ "$AO_VIVO" = "--ao-vivo" ]; then
     echo "== 5/6 esperando o primeiro S1 chegar ao painel"
 else
     echo "== 4/6 replay do sequestro de 2008 em bgp.updates"
-    $PY produtor/produtor.py --arquivo "$FIXTURE" --velocidade 300
+    iniciar produtor $PY produtor/produtor.py --arquivo "$FIXTURE" --velocidade 10 --freio 5
     echo "== 5/6 esperando o sequestro_confirmado chegar ao painel"
 fi
 inicio=$SECONDS

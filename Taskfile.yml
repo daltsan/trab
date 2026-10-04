@@ -29,7 +29,7 @@ tasks:
 
   clean:
     desc: Apaga topicos e grupos de consumidores, depois recria os topicos
-    deps: [subir]
+    deps: [up]
     cmds:
       - |
         for g in $({{.KAFKA_SH}}/kafka-consumer-groups.sh --bootstrap-server {{.BROKER}} --list); do
@@ -41,6 +41,7 @@ tasks:
         done
       # a delecao e assincrona: espera sumirem antes de recriar
       - until [ -z "$({{.KAFKA_SH}}/kafka-topics.sh --bootstrap-server {{.BROKER}} --list | grep -v '^__')" ]; do sleep 1; done
+      - rm -rf /tmp/kafka-streams/bgp-derivador
       - docker compose up criar-topicos
 
   # --- cadeia inteira (scripts existentes) ---
@@ -51,6 +52,12 @@ tasks:
   ao-vivo:
     desc: RIS Live contra a linha de base real
     cmds: ['PORTA={{.PORTA}} ./ensaio.sh --ao-vivo']
+
+  escalabilidade:
+    desc: Cluster de 3 brokers, 3 detectores no mesmo grupo e queda de broker (~4 min)
+    # Nao depende de `up`: sobe o proprio cluster em outras portas (9192/9194/9196,
+    # UI em 8081) e derruba no fim, sem encostar no ambiente do ensaio.
+    cmds: ['./escalabilidade.sh']
 
   # --- componentes, um por terminal ---
   linha-base:
