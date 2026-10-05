@@ -7,9 +7,6 @@ Apache Kafka. Consome anúncios e retiradas de rotas BGP, detecta sequestro de p
 anômalo e instabilidade de rota, e republica no broker os eventos derivados que só fazem sentido
 depois de correlacionar observações de coletores independentes numa janela de tempo.
 
-O desenho completo — arquitetura, contratos de evento, situações de interesse S1/S2/S3 e D1/D2,
-riscos e decisões — está em [`PLANO.md`](PLANO.md). As regras de desenvolvimento (TDD, função
-pura separada da E/S, fixtures reais) estão em [`CLAUDE.md`](CLAUDE.md).
 
 ## Requisitos
 
