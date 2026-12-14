@@ -2,10 +2,10 @@
 name = "monitoramento-bgp"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["mrtparse>=2.2", "confluent-kafka>=2.15"]
+dependencies = ["mrtparse>=2.2", "confluent-kafka>=2.15", "fastapi>=0.115", "uvicorn>=0.34"]
 
 [dependency-groups]
-dev = ["pytest>=8.4"]
+dev = ["pytest>=8.4", "httpx>=0.28"]
 # Grupo fora do padrao, nao instalado por `uv sync`: pybgpstream so compila com a
 # biblioteca C libBGPStream no sistema (no Arch, `yay -S bgpstream`). Nada do
 # produtor depende dele; so a captura de fixtures multi-coletor do capturar.py.

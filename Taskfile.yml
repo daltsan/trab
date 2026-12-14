@@ -73,8 +73,13 @@ tasks:
     cmds: ['{{.PY}} detector/detector.py --linha-base {{.BASE}}']
 
   produtor:
-    desc: Produtor, replay da fixture de 2008
-    cmds: ['{{.PY}} produtor/produtor.py --arquivo testes/dados/hijack_youtube.jsonl --velocidade 300']
+    desc: Produtor, replay completo de 2008 (18:45-21:15 UTC)
+    cmds: ['{{.PY}} produtor/produtor.py --arquivo testes/dados/hijack_youtube_completo.jsonl --velocidade 240']
+
+  contexto:
+    desc: Publica bgp.rib e bgp.asn nos topicos compactados
+    deps: [linha-base]
+    cmds: ['{{.PY}} produtor/produtor.py --publicar-contexto --linha-base-json {{.BASE}} --catalogo-asn produtor/catalogo_asn.json']
 
   produtor-live:
     desc: Produtor, RIS Live
@@ -86,5 +91,18 @@ tasks:
     cmds: ['JAVA_HOME=$(dirname $(dirname $(readlink -f $(which java)))) ./gradlew run --console=plain']
 
   painel:
-    desc: Painel em http://localhost:{{.PORTA}}
+    desc: Painel legado da Etapa 1 em http://localhost:{{.PORTA}}
     cmds: ['{{.PY}} painel/painel.py --porta {{.PORTA}}']
+
+  web-build:
+    desc: Compila o front-end SPA (React + TypeScript + Vite)
+    cmds: ['npm --prefix web/frontend run build']
+
+  web:
+    desc: Back-end FastAPI + Front-end SPA em http://localhost:{{.PORTA}}
+    deps: [web-build]
+    cmds: ['{{.PY}} web/backend/servidor.py --porta {{.PORTA}}']
+
+  web-dev:
+    desc: Front-end Vite em modo desenvolvimento (hot-reload em :5173)
+    cmds: ['npm --prefix web/frontend run dev']

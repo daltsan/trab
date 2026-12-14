@@ -1,0 +1,167 @@
+# Stack completa de producao/demonstracao com HTTPS automatico via Caddy:
+#   https://bgp.davialtafimsantana.com.br   -> Dashboard Web (FastAPI + React + SSE)
+#   https://kafka.davialtafimsantana.com.br -> Kafka UI
+#
+# Subir na VM:
+#   docker compose -f docker-compose.deploy.yml up -d --build
+#
+# Ver logs:
+#   docker compose -f docker-compose.deploy.yml logs -f web derivador detector caddy
+
+x-python-image: &python-image
+  build:
+    context: .
+    dockerfile: deploy/Dockerfile.python
+  image: bgp-soe-python:latest
+
+services:
+  kafka:
+    image: apache/kafka:4.3.1
+    container_name: bgp-kafka
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9092:9092"
+    environment:
+      CLUSTER_ID: bgp-soe-ufes-kraft01
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNO
+      KAFKA_LISTENERS: EXTERNO://:9092,INTERNO://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: EXTERNO://localhost:9092,INTERNO://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,EXTERNO:PLAINTEXT,INTERNO:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/dados
+    volumes:
+      - kafka-data:/var/lib/kafka/dados
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  criar-topicos:
+    image: apache/kafka:4.3.1
+    container_name: bgp-criar-topicos
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      '
+      t() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --replication-factor 1 --topic "$$1" --partitions "$$2" $$3; };
+      t bgp.updates 3 &&
+      t bgp.alertas 1 &&
+      t bgp.derivados 1 "--config retention.ms=-1" &&
+      t bgp.rib 1 "--config cleanup.policy=compact" &&
+      t bgp.asn 1 "--config cleanup.policy=compact"
+      '
+
+  contexto:
+    <<: *python-image
+    container_name: bgp-contexto
+    depends_on:
+      criar-topicos:
+        condition: service_completed_successfully
+    restart: "no"
+    command:
+      - python
+      - produtor/produtor.py
+      - --publicar-contexto
+      - --broker
+      - kafka:19092
+      - --linha-base-json
+      - produtor/linha_base.json
+      - --catalogo-asn
+      - produtor/catalogo_asn.json
+
+  detector:
+    <<: *python-image
+    container_name: bgp-detector
+    depends_on:
+      contexto:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    command:
+      - python
+      - detector/detector.py
+      - --broker
+      - kafka:19092
+      - --linha-base
+      - produtor/linha_base_deploy.json
+      - --grupo
+      - detector-prod
+
+  derivador:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.derivador
+    image: bgp-soe-derivador:latest
+    container_name: bgp-derivador
+    depends_on:
+      contexto:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      KAFKA_BOOTSTRAP: kafka:19092
+      KAFKA_APP_ID: bgp-derivador-prod
+      KAFKA_OFFSET_RESET: latest
+    volumes:
+      - streams-state:/tmp/kafka-streams
+
+  web:
+    <<: *python-image
+    container_name: bgp-web
+    depends_on:
+      contexto:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    command:
+      - python
+      - web/backend/servidor.py
+      - --host
+      - 0.0.0.0
+      - --porta
+      - "8000"
+      - --broker
+      - kafka:19092
+      - --grupo
+      - web-prod
+
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.0
+    container_name: bgp-kafka-ui
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      KAFKA_CLUSTERS_0_NAME: bgp
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: bgp-caddy
+    depends_on:
+      - web
+      - kafka-ui
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  kafka-data:
+  streams-state:
+  caddy-data:
+  caddy-config:

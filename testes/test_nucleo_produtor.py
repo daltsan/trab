@@ -6,7 +6,12 @@ Alimentados pelas fixtures reais em testes/dados/. Sem rede, sem Kafka.
 import json
 from pathlib import Path
 
-from produtor.nucleo import linha_base, normalizar
+from produtor.nucleo import (
+    linha_base,
+    normalizar,
+    registros_contexto_asn,
+    registros_contexto_rib,
+)
 
 DADOS = Path(__file__).parent / "dados"
 
@@ -135,3 +140,30 @@ def test_linha_base_mantem_o_as_unico_quando_nao_ha_ambiguidade():
     # e o que mantem o contrato do alerta (`as_esperado`) legivel no caso comum.
     base = linha_base(carregar("rib_moas.jsonl"))
     assert base["177.0.128.0/24"] == 400618
+
+
+def test_registros_contexto_rib_normalizam_origem_unica_e_moas_como_lista():
+    registros = registros_contexto_rib({
+        "208.65.152.0/22": 36561,
+        "177.0.0.0/21": [7738, 8167],
+    })
+    mapa = dict(registros)
+    assert mapa["208.65.152.0/22"] == {
+        "prefixo": "208.65.152.0/22",
+        "as_legitimo": 36561,
+        "origens_legitimas": [36561],
+    }
+    assert mapa["177.0.0.0/21"] == {
+        "prefixo": "177.0.0.0/21",
+        "as_legitimo": [7738, 8167],
+        "origens_legitimas": [7738, 8167],
+    }
+
+
+def test_registros_contexto_asn_usam_asn_em_texto_como_chave():
+    registros = registros_contexto_asn({
+        "36561": {"asn": 36561, "nome": "YouTube, LLC", "pais": "US"},
+    })
+    assert registros == [
+        ("36561", {"asn": 36561, "nome": "YouTube, LLC", "pais": "US"}),
+    ]

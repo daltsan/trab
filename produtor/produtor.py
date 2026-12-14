@@ -26,10 +26,18 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
 from ferramentas.capturar import _elems_mrt, _elems_ris_live  # noqa: E402
-from produtor.nucleo import linha_base, normalizar  # noqa: E402
+from produtor.nucleo import (  # noqa: E402
+    linha_base,
+    normalizar,
+    registros_contexto_asn,
+    registros_contexto_rib,
+)
 
 BROKER = "localhost:9092"
 TOPICO = "bgp.updates"
+TOPICO_RIB = "bgp.rib"
+TOPICO_ASN = "bgp.asn"
+CATALOGO_ASN_PADRAO = RAIZ / "produtor" / "catalogo_asn.json"
 ARQUIVO_RIS = "https://data.ris.ripe.net/{coletor}/{ano}.{mes:02d}/updates.{dia}.{hhmm}.gz"
 
 
@@ -115,6 +123,24 @@ def publicar(elems, broker, topico, velocidade=None, atraso=None, freio=0):
     return n
 
 
+def publicar_tabela(registros, broker, topico):
+    """Publica pares (chave, payload_dict) num topico compactado de referencia."""
+    from confluent_kafka import Producer
+
+    produtor = Producer({"bootstrap.servers": broker})
+    n = 0
+    for chave, valor in registros:
+        produtor.produce(topico, key=str(chave).encode(),
+                         value=json.dumps(valor, ensure_ascii=False).encode(),
+                         on_delivery=_entrega)
+        produtor.poll(0)
+        n += 1
+    restantes = produtor.flush(30)
+    if restantes:
+        print(f"{restantes} registros de contexto nao confirmados em 30 s", file=sys.stderr)
+    return n
+
+
 # -------------------------------------------------------------------- casca
 
 def main(argv=None):
@@ -126,6 +152,11 @@ def main(argv=None):
     modo.add_argument("--replay", nargs=2, metavar=("INICIO", "FIM"),
                       help="janela historica ISO, ex 2008-02-24T18:00")
     modo.add_argument("--linha-base", help="dump de RIB .jsonl -> prefixo/AS legitimo")
+    modo.add_argument("--publicar-contexto", action="store_true",
+                      help="publica linha de base (bgp.rib) e catalogo ASN (bgp.asn)")
+    p.add_argument("--linha-base-json", help="JSON de linha de base para --publicar-contexto")
+    p.add_argument("--catalogo-asn", default=str(CATALOGO_ASN_PADRAO),
+                   help="JSON de nomes/paises de ASNs para --publicar-contexto")
     p.add_argument("--velocidade", type=float, help="divisor do tempo real (modo arquivo)")
     p.add_argument("--atraso", type=float, help="espera fixa em segundos entre eventos")
     p.add_argument("--freio", type=int, default=0, help="segundos de espera fixa para os primeiros N eventos (para demonstracao)")
@@ -147,6 +178,17 @@ def main(argv=None):
         saida.parent.mkdir(parents=True, exist_ok=True)
         saida.write_text(json.dumps(base, indent=2), encoding="utf-8")
         print(f"{len(base)} prefixos na linha de base em {saida}", file=sys.stderr)
+        return 0
+
+    if args.publicar_contexto:
+        total_rib = 0
+        if args.linha_base_json:
+            base = json.loads(Path(args.linha_base_json).read_text(encoding="utf-8"))
+            total_rib = publicar_tabela(registros_contexto_rib(base), args.broker, TOPICO_RIB)
+        catalogo = json.loads(Path(args.catalogo_asn).read_text(encoding="utf-8"))
+        total_asn = publicar_tabela(registros_contexto_asn(catalogo), args.broker, TOPICO_ASN)
+        print(f"{total_rib} prefixos em {TOPICO_RIB}, {total_asn} ASNs em {TOPICO_ASN}",
+              file=sys.stderr)
         return 0
 
     if args.arquivo:

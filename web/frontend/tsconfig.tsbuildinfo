@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/tipos.ts","./src/componentes/BarraControle.tsx","./src/componentes/FeedSituacoes.tsx","./src/componentes/GrafoRoteamento.tsx","./src/componentes/LinhaTempoAllen.tsx","./src/componentes/MapaColetores.tsx","./src/componentes/TabelaPrefixos.tsx"],"version":"5.9.3"}

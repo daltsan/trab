@@ -76,3 +76,31 @@ def linha_base(registros_rib: Iterable[dict]) -> dict[str, int | list[int]]:
             origens.setdefault(prefixo, set()).add(origem)
     return {prefixo: (o.pop() if len(o) == 1 else sorted(o))
             for prefixo, o in origens.items()}
+
+
+def registros_contexto_rib(base: dict[str, int | list[int]]) -> list[tuple[str, dict]]:
+    """Converte o mapa prefixo -> AS legitimo em pares (chave, payload) para o
+    topico compactado `bgp.rib` consumido pelo GlobalStore do Kafka Streams."""
+    saida = []
+    for prefixo, origem in base.items():
+        lista = list(origem) if isinstance(origem, list) else [origem]
+        saida.append((prefixo, {
+            "prefixo": prefixo,
+            "as_legitimo": origem,
+            "origens_legitimas": lista,
+        }))
+    return saida
+
+
+def registros_contexto_asn(catalogo: dict[str, dict]) -> list[tuple[str, dict]]:
+    """Converte o catalogo de operadoras em pares (chave_asn, payload) para o
+    topico compactado `bgp.asn` consumido pelo GlobalKTable do Kafka Streams."""
+    saida = []
+    for chave, info in catalogo.items():
+        asn = int(info.get("asn", chave))
+        saida.append((str(asn), {
+            "asn": asn,
+            "nome": info.get("nome", f"AS{asn}"),
+            "pais": info.get("pais", "??"),
+        }))
+    return saida

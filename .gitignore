@@ -22,3 +22,7 @@ dados-cluster-3/
 
 # Cache de arquivos MRT baixados pelo replay
 dados-mrt/
+
+# Front-end Web (Node / Vite)
+web/frontend/node_modules/
+web/frontend/dist/

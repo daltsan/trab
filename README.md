@@ -358,6 +358,44 @@ inteiro por cerca de duas horas. Alimentado com essa fixture, o pipeline tem que
 coletores independentes). Enquanto esse caminho não fechar ponta a ponta, o projeto não está
 pronto.
 
+## Etapa 2 — CEP com Kafka Streams, Álgebra de Intervalos de Allen e Arquitetura Web
+
+A Etapa 2 (entrega em 07/12/2026, ver `Projeto2.pdf`) evolui o sistema para um motor completo de **Complex Event Processing (CEP)** sobre **Kafka Streams 4.3.1** e uma **arquitetura Web em tempo real** (`FastAPI` + `SSE` + `React/TypeScript/Vite`).
+
+### Tópicos adicionais (compactados)
+
+| Tópico | Chave | Política | Conteúdo |
+|---|---|---|---|
+| `bgp.rib` | prefixo | `compact` | Linha de base prefixo → origens legítimas (`GlobalStore` com busca de supernet IPv4/IPv6) |
+| `bgp.asn` | asn (texto) | `compact` | Catálogo `produtor/catalogo_asn.json` (`nome`, `pais`) consumido via `GlobalKTable` join |
+
+### Situações compostas no Kafka Streams (`D1`–`D5`) e Álgebra de Allen
+
+O pacote `ufes.soe.bgp.allen` (`Intervalo.java`, `RelacaoAllen.java`) implementa as **13 relações mutuamente exclusivas de James F. Allen (1983)** (`BEFORE`, `AFTER`, `MEETS`, `MET_BY`, `OVERLAPS`, `OVERLAPPED_BY`, `STARTS`, `STARTED_BY`, `DURING`, `CONTAINS`, `FINISHES`, `FINISHED_BY`, `EQUALS`) com suporte a tolerância temporal para convergência BGP.
+
+| Código | Evento derivado | Operadores DSL & Janelas | Álgebra de Allen |
+|---|---|---|---|
+| **D1** | `sequestro_confirmado` | `filter`, `selectKey`, `SlidingWindows` (5 min), `aggregate`, `leftJoin(GlobalKTable bgp.asn)` | Emite `intervalo` $[t_{1^\circ\text{ coletor}}, t_{\text{confirmação}}]$ |
+| **D2** | `rota_instavel` | `selectKey`, `TimeWindows` (5 min), `aggregate`, extração de ASNs de trânsito, `leftJoin(bgp.asn)` | Emite `intervalo` da oscilação + `as_transito` |
+| **D3** | `mitigacao_sequestro` | `GlobalStore(bgp.rib)` + `split/branch` + `selectKey(prefixo_base)` + **`KStream-KStream join` (`JoinWindows` 3 h)** | `CONTAINS`/`DURING` (`defesa_ativa` `/24` e desagregação `/25`) e **`OVERLAPS`** (`sequestro_neutralizado` após retiradas `W` de `21:01 UTC` no caso real de 2008) |
+| **D4** | `convergencia_path_hunting` | `mapValues` (saltos sem prepending), **`SessionWindows` (lacuna 60 s)**, `aggregate`, `leftJoin(bgp.asn)` | Alongamento crescente do `AS_PATH` (`3→4→5`) **`MEETS` / `BEFORE`** `retirada` (`W`) |
+| **D5** | `instabilidade_transito` | **`flatMap`** por `as_transito`, `SlidingWindows` (5 min), `aggregate`, `leftJoin(bgp.asn)` | Interseção temporal (**`OVERLAPS` / `DURING` / `EQUALS`**) entre intervalos de flapping de $\ge 3$ prefixos no mesmo AS de trânsito |
+
+### Arquitetura Web (`web/`)
+
+- **Back-end (`web/backend/`)**: núcleo puro (`nucleo.py`) + servidor **FastAPI** (`servidor.py`) que consome `bgp.updates`, `bgp.alertas` e `bgp.derivados`, expõe API REST (`/api/estado`, `/api/allen`, `/api/prefixos/{prefixo}`, `/api/cenarios/{cenario}`), empurra atualizações em tempo real via **Server-Sent Events** (`/api/stream`) e serve o front-end compilado em `http://localhost:8000`.
+- **Front-end (`web/frontend/`)**: SPA em **React + TypeScript + Vite** com **Linha do Tempo/Gantt ao vivo da Álgebra de Allen**, **Mapa Mundial vetorial dos coletores BGP (100% offline)**, **Grafo interativo `AS_PATH`** (comparando rota legítima vs. desvio com nomes reais das operadoras), **seletor de tema escuro/projetor** e botões de 1 clique para disparar os cenários `YouTube 2008 (18:45–21:15 UTC)`, `Path Hunting & Trânsito` e `RIPE RIS Live`.
+
+```bash
+# Build do front-end e execução ponta a ponta da Etapa 2
+npm --prefix web/frontend run build
+./ensaio.sh
+
+# Testes completos (42 Python + 31 Java em memória)
+.venv/bin/pytest
+cd derivador && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test --console=plain
+```
+
 ## Estado
 
 | Fase | Situação |
@@ -367,4 +405,5 @@ pronto.
 | 3 · Detector (S1, S2, S3) | pronta |
 | 4 · Derivador Java (D1, D2) | pronta |
 | 5 · Painel e consumidor de ações | pronta |
-| 6 · Ensaio da apresentação | a fazer |
+| 6 · Etapa 2 · CEP Kafka Streams (D1–D5 + Álgebra de Allen) | pronta |
+| 7 · Etapa 2 · Arquitetura Web (FastAPI + SSE + React/Vite) | pronta |

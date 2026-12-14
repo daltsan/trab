@@ -1,0 +1,16 @@
+# Estagio 1: compila o derivador Kafka Streams com Gradle (Java 21)
+FROM eclipse-temurin:21-jdk AS build
+WORKDIR /src
+COPY derivador/ ./
+RUN chmod +x gradlew && ./gradlew installDist --no-daemon
+
+# Estagio 2: runtime leve (glibc necessario para RocksDB JNI do Kafka Streams)
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY --from=build /src/build/install/derivador ./derivador
+
+ENV KAFKA_BOOTSTRAP=kafka:19092 \
+    KAFKA_APP_ID=bgp-derivador-prod \
+    KAFKA_OFFSET_RESET=latest
+
+CMD ["/app/derivador/bin/derivador"]

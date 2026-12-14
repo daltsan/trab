@@ -87,8 +87,9 @@ class TopologiaTest {
         assertEquals(36561, d.get("as_legitimo").asInt());
         assertEquals(17557, d.get("as_suspeito").asInt());
         assertEquals(3, d.get("coletores").size());
-        assertEquals(T0, d.get("janela_inicio").asDouble());
-        assertEquals(T0 + 300, d.get("janela_fim").asDouble());
+        assertEquals(300.0, d.get("janela_fim").asDouble() - d.get("janela_inicio").asDouble(), 0.001);
+        assertEquals(T0 + 1, d.get("intervalo").get("inicio").asDouble(), 0.001);
+        assertEquals(T0 + 3, d.get("intervalo").get("fim").asDouble(), 0.001);
     }
 
     @Test
