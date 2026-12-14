@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir \
 
 COPY produtor/ ./produtor/
 COPY detector/ ./detector/
+COPY ferramentas/ ./ferramentas/
 COPY web/__init__.py ./web/__init__.py
 COPY web/backend/ ./web/backend/
 COPY testes/dados/ ./testes/dados/
